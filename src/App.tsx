@@ -10,6 +10,7 @@ import { busySquadIds, planDispatch, statusAt } from './lib/dispatch'
 import { countIncidents, loadRecentIncidents, reportIncident, subscribeToIncidents } from './lib/supabase'
 
 const MAX_KEPT = 60
+const QUIET_SECONDS = 18
 
 export default function App() {
   const [incidents, setIncidents] = useState<Incident[]>([])
@@ -23,6 +24,7 @@ export default function App() {
   const clockOffset = useRef(0)
   const seen = useRef(new Set<string>())
   const latest = useRef<Incident[]>([])
+  const mapRef = useRef<HTMLElement>(null)
   latest.current = incidents
 
   const addLive = useCallback((incident: Incident) => {
@@ -65,7 +67,7 @@ export default function App() {
   }, [])
 
   const report = useCallback(
-    async (tier: Tier, injuryId: string) => {
+    async (tier: Tier, injuryId: string, ambient = false) => {
       const injury = injuryById(injuryId) ?? INJURIES[0]
       const district = randomDistrict()
       const point = randomPointIn(district)
@@ -84,16 +86,39 @@ export default function App() {
         ...plan,
       })
       addLive(saved)
+      if (ambient) return
       setMineId(saved.id)
+      // On a phone the map sits above the form: bring it back into view.
+      if (window.innerWidth < 1024) mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     },
     [addLive],
   )
 
-  const simulate = useCallback(() => {
-    const tier = TIERS[Math.floor(Math.random() * TIERS.length)]
-    const injury = INJURIES[Math.floor(Math.random() * INJURIES.length)]
-    return report(tier, injury.id)
-  }, [report])
+  const simulate = useCallback(
+    (ambient = false) => {
+      const tier = TIERS[Math.floor(Math.random() * TIERS.length)]
+      const injury = INJURIES[Math.floor(Math.random() * INJURIES.length)]
+      return report(tier, injury.id, ambient)
+    },
+    [report],
+  )
+
+  // Keep the big screen alive: when the city has been quiet for a while, a
+  // wide (wall) display reports background incidents on its own.
+  useEffect(() => {
+    let quietLimit = QUIET_SECONDS + Math.random() * 10
+    const timer = window.setInterval(() => {
+      if (window.innerWidth < 1024 || document.visibilityState !== 'visible') return
+      const newest = latest.current[0]
+      const quietFor = newest
+        ? (Date.now() + clockOffset.current - Date.parse(newest.created_at)) / 1000
+        : Number.POSITIVE_INFINITY
+      if (quietFor < quietLimit) return
+      quietLimit = QUIET_SECONDS + Math.random() * 10
+      simulate(true).catch(() => undefined)
+    }, 4000)
+    return () => window.clearInterval(timer)
+  }, [simulate])
 
   const stats = useMemo(() => {
     const active = incidents.filter((incident) => statusAt(incident, now) !== 'extracted')
@@ -129,12 +154,12 @@ export default function App() {
       </header>
 
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <section className="panel order-2 aspect-square min-h-0 lg:order-1 lg:aspect-auto">
+        <section ref={mapRef} className="panel aspect-[5/4] min-h-0 scroll-mt-2 lg:aspect-auto">
           <CityMap incidents={incidents} now={now} />
         </section>
 
-        <aside className="order-1 flex min-h-0 flex-col gap-3 lg:order-2">
-          <ReportPanel onReport={report} onSimulate={simulate} mine={mine} now={now} />
+        <aside className="flex min-h-0 flex-col gap-3">
+          <ReportPanel onReport={report} onSimulate={() => simulate()} mine={mine} now={now} />
           <StatsBar active={stats.active} total={total} averageEta={stats.averageEta} free={stats.free} />
           <div className="panel hidden items-center gap-3 p-3 lg:flex">
             <div className="rounded bg-white p-1.5">
@@ -149,6 +174,18 @@ export default function App() {
           <IncidentFeed incidents={incidents} now={now} mineId={mineId} />
         </aside>
       </main>
+
+      <footer className="flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-widest text-cyan-100/40">
+        <span>BUILT IN 90 MINUTES AT SUPABASE BUILDER DAY SEOUL · POSTGRES + REALTIME</span>
+        <a
+          className="text-cyan-300/70 underline-offset-2 hover:underline"
+          href="https://github.com/Bakhtiyor7/redline-dispatch"
+          target="_blank"
+          rel="noreferrer"
+        >
+          SOURCE
+        </a>
+      </footer>
     </div>
   )
 }
