@@ -1,4 +1,5 @@
 import type { Incident, Point, Squad, Tier } from './city'
+import { districtById, injuryById, squadById } from './city'
 
 export type IncidentStatus = 'en_route' | 'on_scene' | 'extracted'
 
@@ -100,4 +101,84 @@ export function busySquadIds(incidents: Incident[], nowMs: number): Set<number> 
   return new Set(
     incidents.filter((incident) => statusAt(incident, nowMs) !== 'extracted').map((incident) => incident.squad_id),
   )
+}
+
+export interface Invoice {
+  amount: number
+  terms: string
+}
+
+const INVOICE_TERMS: Record<Tier, string> = {
+  platinum: 'Covered by your plan. Complimentary blanket included.',
+  gold: '40% co-pay. Auto-debited before you wake up.',
+  silver: 'Payment plan: 96 months. Organs accepted as collateral.',
+}
+
+/** The bill, in won. Bigger squads, longer flights and nastier districts cost more. */
+export function invoiceFor(incident: Incident): Invoice {
+  const amount =
+    900_000 + incident.threat * 1_250_000 + incident.squad_size * 380_000 + Math.round(incident.distance_km * 95_000)
+  return { amount, terms: INVOICE_TERMS[incident.tier] }
+}
+
+export function formatWon(amount: number): string {
+  return `\u20a9${amount.toLocaleString('en-US')}`
+}
+
+export type RadioKind = 'dispatch' | 'arrival' | 'contact' | 'extraction'
+
+export interface RadioLine {
+  id: string
+  at: number
+  kind: RadioKind
+  text: string
+}
+
+/** Seconds after arrival when a high-threat job turns into a firefight. */
+const CONTACT_DELAY_SECONDS = 4
+
+/** Radio chatter for everything that has happened so far, newest first. */
+export function radioLog(incidents: Incident[], nowMs: number, limit = 14): RadioLine[] {
+  const lines: RadioLine[] = []
+  for (const incident of incidents) {
+    const start = Date.parse(incident.created_at)
+    const arrival = start + incident.eta_seconds * 1000
+    const contact = arrival + CONTACT_DELAY_SECONDS * 1000
+    const extraction = arrival + ON_SCENE_SECONDS * 1000
+    const squad = squadById(incident.squad_id)?.name ?? `RL-${incident.squad_id}`
+    const district = districtById(incident.district)?.name ?? incident.district.toUpperCase()
+    const injury = injuryById(incident.injury)?.label.toLowerCase() ?? incident.injury
+
+    lines.push({
+      id: `${incident.id}-dispatch`,
+      at: start,
+      kind: 'dispatch',
+      text: `${squad} scrambling for ${incident.callsign}: ${injury}, ${district}. Threat ${incident.threat}, ${incident.squad_size} aboard.`,
+    })
+    if (nowMs >= arrival) {
+      lines.push({
+        id: `${incident.id}-arrival`,
+        at: arrival,
+        kind: 'arrival',
+        text: `${squad} on scene with ${incident.callsign} after ${incident.distance_km} km.`,
+      })
+    }
+    if (incident.threat >= 4 && nowMs >= contact) {
+      lines.push({
+        id: `${incident.id}-contact`,
+        at: contact,
+        kind: 'contact',
+        text: `${squad} taking fire in ${district}. ${incident.threat - 2} hostiles discouraged.`,
+      })
+    }
+    if (nowMs >= extraction) {
+      lines.push({
+        id: `${incident.id}-extraction`,
+        at: extraction,
+        kind: 'extraction',
+        text: `${incident.callsign} extracted and stable. Invoice ${formatWon(invoiceFor(incident).amount)} sent.`,
+      })
+    }
+  }
+  return lines.sort((a, b) => b.at - a.at).slice(0, limit)
 }

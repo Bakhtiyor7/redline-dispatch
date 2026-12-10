@@ -60,3 +60,17 @@ export function subscribeToIncidents(
     void supabase.removeChannel(channel)
   }
 }
+
+/** Counts how many screens have the board open right now (Supabase Presence). */
+export function trackOperators(onCount: (count: number) => void): () => void {
+  const key = `op-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`
+  const channel = supabase.channel('operators', { config: { presence: { key } } })
+  channel
+    .on('presence', { event: 'sync' }, () => onCount(Object.keys(channel.presenceState()).length))
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') void channel.track({ joined_at: Date.now() })
+    })
+  return () => {
+    void supabase.removeChannel(channel)
+  }
+}

@@ -2,12 +2,20 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CityMap from './components/CityMap'
 import IncidentFeed from './components/IncidentFeed'
+import { DistrictHeat, RadioLog, SquadRoster } from './components/OpsPanels'
 import ReportPanel from './components/ReportPanel'
 import StatsBar from './components/StatsBar'
+import VitalsMonitor from './components/VitalsMonitor'
 import type { Incident, Tier } from './lib/city'
 import { INJURIES, SQUADS, TIERS, injuryById, makeCallsign, randomDistrict, randomPointIn } from './lib/city'
-import { busySquadIds, planDispatch, statusAt } from './lib/dispatch'
-import { countIncidents, loadRecentIncidents, reportIncident, subscribeToIncidents } from './lib/supabase'
+import { busySquadIds, planDispatch, radioLog, statusAt } from './lib/dispatch'
+import {
+  countIncidents,
+  loadRecentIncidents,
+  reportIncident,
+  subscribeToIncidents,
+  trackOperators,
+} from './lib/supabase'
 
 const MAX_KEPT = 60
 const QUIET_SECONDS = 18
@@ -17,6 +25,7 @@ export default function App() {
   const [total, setTotal] = useState(0)
   const [connected, setConnected] = useState(false)
   const [mineId, setMineId] = useState<string | null>(null)
+  const [operators, setOperators] = useState(1)
   const [now, setNow] = useState(() => Date.now())
 
   // Difference between the database clock and this device's clock, so every
@@ -60,6 +69,8 @@ export default function App() {
       unsubscribe()
     }
   }, [addLive])
+
+  useEffect(() => trackOperators(setOperators), [])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now() + clockOffset.current), 200)
@@ -130,6 +141,9 @@ export default function App() {
   }, [incidents, now])
 
   const mine = incidents.find((incident) => incident.id === mineId) ?? null
+  const radio = useMemo(() => radioLog(incidents, now, 9), [incidents, now])
+  // The patient on the telemetry monitor: the newest one still in the field.
+  const featured = incidents.find((incident) => statusAt(incident, now) !== 'extracted') ?? incidents[0] ?? null
   const pageUrl = typeof window === 'undefined' ? '' : window.location.origin + import.meta.env.BASE_URL
 
   return (
@@ -150,27 +164,48 @@ export default function App() {
           <span className={connected ? 'text-emerald-300' : 'text-amber-300'}>
             {connected ? 'LIVE UPLINK' : 'CONNECTING'}
           </span>
+          <span className="text-cyan-200/70">
+            · {operators} {operators === 1 ? 'OPERATOR' : 'OPERATORS'} ONLINE
+          </span>
         </div>
       </header>
 
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <section ref={mapRef} className="panel aspect-[5/4] min-h-0 scroll-mt-2 lg:aspect-auto">
-          <CityMap incidents={incidents} now={now} />
-        </section>
+        <div className="contents lg:flex lg:min-h-0 lg:flex-col lg:gap-3">
+          <section ref={mapRef} className="panel relative order-1 aspect-[5/4] min-h-0 scroll-mt-2 lg:aspect-auto lg:flex-1">
+            <CityMap incidents={incidents} now={now} />
+            <div className="pointer-events-none absolute right-3 bottom-3 hidden flex-col items-center gap-1.5 lg:flex">
+              <div className="rounded bg-white p-1.5">
+                <QRCodeSVG value={pageUrl} size={104} />
+              </div>
+              <p className="text-center text-[10px] leading-tight tracking-[0.2em] text-cyan-200">
+                GOT HURT?
+                <br />
+                SCAN FOR A SQUAD
+              </p>
+            </div>
+          </section>
+          <div className="order-3 grid grid-cols-1 gap-3 lg:h-[218px] lg:grid-cols-3">
+            <SquadRoster incidents={incidents} now={now} />
+            <RadioLog lines={radio} />
+            <div className="panel flex min-h-0 flex-col gap-2 p-3">
+              <h2 className="text-[10px] font-bold tracking-[0.25em] text-cyan-300">
+                PATIENT TELEMETRY{featured ? ` · ${featured.callsign}` : ''}
+              </h2>
+              {featured ? (
+                <VitalsMonitor incident={featured} now={now} />
+              ) : (
+                <p className="text-[11px] text-cyan-100/40">No patient on the monitor.</p>
+              )}
+              <h2 className="text-[10px] font-bold tracking-[0.25em] text-cyan-300">HOTTEST DISTRICTS</h2>
+              <DistrictHeat incidents={incidents} />
+            </div>
+          </div>
+        </div>
 
-        <aside className="flex min-h-0 flex-col gap-3">
+        <aside className="order-2 flex min-h-0 flex-col gap-3">
           <ReportPanel onReport={report} onSimulate={() => simulate()} mine={mine} now={now} />
           <StatsBar active={stats.active} total={total} averageEta={stats.averageEta} free={stats.free} />
-          <div className="panel hidden items-center gap-3 p-3 lg:flex">
-            <div className="rounded bg-white p-1.5">
-              <QRCodeSVG value={pageUrl} size={84} />
-            </div>
-            <p className="text-xs leading-relaxed text-cyan-200/80">
-              <span className="font-bold text-cyan-200">GOT HURT?</span>
-              <br />
-              Scan, report your injury, and watch a squad scramble for you on this screen.
-            </p>
-          </div>
           <IncidentFeed incidents={incidents} now={now} mineId={mineId} />
         </aside>
       </main>

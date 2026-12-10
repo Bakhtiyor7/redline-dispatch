@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Incident, Tier } from '../lib/city'
 import { INJURIES, TIERS, squadById } from '../lib/city'
-import { secondsToArrival, statusAt } from '../lib/dispatch'
+import { formatWon, invoiceFor, secondsToArrival, statusAt } from '../lib/dispatch'
+import VitalsMonitor from './VitalsMonitor'
 
 const REPORT_COOLDOWN_MS = 10_000
 const SIMULATE_COOLDOWN_MS = 3_000
@@ -46,7 +47,7 @@ export default function ReportPanel({ onReport, onSimulate, mine, now }: Props) 
   const status = mine ? statusAt(mine, now) : null
 
   return (
-    <div className="panel flex flex-col gap-3 p-3">
+    <div className="panel flex shrink-0 flex-col gap-3 p-3">
       <h2 className="text-xs font-bold tracking-[0.25em] text-red-300">REPORT AN INJURY</h2>
 
       <div className="grid grid-cols-2 gap-1.5">
@@ -114,6 +115,16 @@ export default function ReportPanel({ onReport, onSimulate, mine, now }: Props) 
             {squadById(mine.squad_id)?.name} · {mine.distance_km} km · squad of {mine.squad_size} · threat {mine.threat}/5
           </p>
           <p className="text-emerald-200/70">{mine.loadout}</p>
+          <div className="mt-1.5 lg:hidden">
+            <VitalsMonitor incident={mine} now={now} />
+          </div>
+          {status === 'extracted' && (
+            <p className="mt-1.5 border-t border-emerald-400/30 pt-1.5 text-amber-200">
+              <span className="font-bold">INVOICE {formatWon(invoiceFor(mine).amount)}</span>
+              <br />
+              {invoiceFor(mine).terms}
+            </p>
+          )}
         </div>
       )}
     </div>

@@ -4,9 +4,11 @@ import {
   busySquadIds,
   distanceKm,
   etaSeconds,
+  invoiceFor,
   loadoutFor,
   pickSquad,
   planDispatch,
+  radioLog,
   squadSize,
   statusAt,
   threatLevel,
@@ -99,5 +101,33 @@ describe('dispatch rules', () => {
     expect(plan.eta_seconds).toBeGreaterThan(0)
     expect(plan.squad_size).toBe(squadSize(5, 'platinum'))
     expect(plan.loadout).toBe(loadoutFor(5))
+  })
+})
+
+describe('after the job', () => {
+  it('bills more for a bigger, more dangerous job', () => {
+    const small = invoiceFor(incident({ threat: 1, squad_size: 3, distance_km: 2 }))
+    const big = invoiceFor(incident({ threat: 5, squad_size: 9, distance_km: 20 }))
+    expect(big.amount).toBeGreaterThan(small.amount)
+    expect(small.amount).toBeGreaterThan(0)
+  })
+
+  it('gives each client tier its own payment terms', () => {
+    const terms = (['platinum', 'gold', 'silver'] as const).map((tier) => invoiceFor(incident({ tier })).terms)
+    expect(new Set(terms).size).toBe(3)
+  })
+
+  it('logs the dispatch first, then arrival, then extraction, newest first', () => {
+    const row = incident({ eta_seconds: 10 })
+    expect(radioLog([row], 5_000).map((line) => line.kind)).toEqual(['dispatch'])
+    expect(radioLog([row], 11_000).map((line) => line.kind)).toEqual(['arrival', 'dispatch'])
+    expect(radioLog([row], 60_000).map((line) => line.kind)[0]).toBe('extraction')
+  })
+
+  it('reports a firefight only on high-threat jobs', () => {
+    const calm = radioLog([incident({ threat: 2, eta_seconds: 10 })], 60_000).map((line) => line.kind)
+    const hot = radioLog([incident({ threat: 5, eta_seconds: 10 })], 60_000).map((line) => line.kind)
+    expect(calm).not.toContain('contact')
+    expect(hot).toContain('contact')
   })
 })

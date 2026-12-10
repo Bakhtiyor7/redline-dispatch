@@ -16,7 +16,7 @@ interface Props {
 
 export default function IncidentFeed({ incidents, now, mineId }: Props) {
   return (
-    <div className="panel flex min-h-0 flex-1 flex-col p-3">
+    <div className="panel flex min-h-[9rem] flex-1 flex-col p-3">
       <h2 className="mb-2 text-xs font-bold tracking-[0.25em] text-cyan-300">LIVE INCIDENTS</h2>
       {incidents.length === 0 && (
         <p className="text-[11px] text-cyan-100/50">No one is hurt yet. Be the first.</p>
