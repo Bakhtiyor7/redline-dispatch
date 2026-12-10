@@ -35,4 +35,6 @@ npm test
 ## Stack
 
 Vite, React, TypeScript, Tailwind CSS, Supabase (Postgres + Realtime), Vitest.
-Deployed on Vercel.
+Deployed on GitHub Pages (`npm run deploy`).
+
+Live: https://bakhtiyor7.github.io/redline-dispatch/

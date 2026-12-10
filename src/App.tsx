@@ -105,7 +105,7 @@ export default function App() {
   }, [incidents, now])
 
   const mine = incidents.find((incident) => incident.id === mineId) ?? null
-  const pageUrl = typeof window === 'undefined' ? '' : window.location.origin
+  const pageUrl = typeof window === 'undefined' ? '' : window.location.origin + import.meta.env.BASE_URL
 
   return (
     <div className="scanlines mx-auto flex min-h-dvh max-w-[1800px] flex-col gap-3 p-3 lg:h-dvh lg:p-4">
